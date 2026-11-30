@@ -6,13 +6,8 @@ resource "azurerm_resource_group" "rg_dnsresolverhub" {
   location = var.location
 }
 
-resource "azurerm_resource_group" "rg_ubuntu" {
-  name     = "rgUbuntuVmEastUs"
-  location = var.location
-}
-
-resource "azurerm_resource_group" "rg_networkwatcher" {
-  name     = "NetworkWatcherRG"
+resource "azurerm_resource_group" "rg_spoke" {
+  name     = "rgDisconnectedSpoke"
   location = var.location
 }
 
@@ -70,7 +65,7 @@ resource "azurerm_network_security_group" "nsg_nios_x" {
 resource "azurerm_network_security_group" "nsg_ubuntu" {
   name                = "nsgUbuntuVm"
   location            = var.location
-  resource_group_name = azurerm_resource_group.rg_ubuntu.name
+  resource_group_name = azurerm_resource_group.rg_spoke.name
 
   security_rule {
     name                       = "Allow-SSH-From-Trusted"
@@ -108,15 +103,15 @@ resource "azurerm_public_ip" "nat_pip" {
 resource "azurerm_public_ip" "ubuntu_vm_pip" {
   name                = "pip-vnetubuntuvm-eastus-vmsubnet"
   location            = var.location
-  resource_group_name = azurerm_resource_group.rg_ubuntu.name
+  resource_group_name = azurerm_resource_group.rg_spoke.name
   allocation_method   = "Static"
   sku                 = "Standard"
 }
 
-resource "azurerm_public_ip" "ubuntu_nat_pip" {
-  name                = "pipNatUbuntuVm"
+resource "azurerm_public_ip" "spoke_nat_pip" {
+  name                = "pipNatSpoke"
   location            = var.location
-  resource_group_name = azurerm_resource_group.rg_ubuntu.name
+  resource_group_name = azurerm_resource_group.rg_spoke.name
   allocation_method   = "Static"
   sku                 = "Standard"
 }
@@ -137,17 +132,17 @@ resource "azurerm_nat_gateway_public_ip_association" "nat_dnsresolverhub_pip" {
   public_ip_address_id = azurerm_public_ip.nat_pip.id
 }
 
-resource "azurerm_nat_gateway" "nat_ubuntu" {
-  name                    = "natUbuntuVm"
+resource "azurerm_nat_gateway" "nat_spoke" {
+  name                    = "natSpoke"
   location                = var.location
-  resource_group_name     = azurerm_resource_group.rg_ubuntu.name
+  resource_group_name     = azurerm_resource_group.rg_spoke.name
   sku_name                = "Standard"
   idle_timeout_in_minutes = 4
 }
 
-resource "azurerm_nat_gateway_public_ip_association" "nat_ubuntu_pip" {
-  nat_gateway_id       = azurerm_nat_gateway.nat_ubuntu.id
-  public_ip_address_id = azurerm_public_ip.ubuntu_nat_pip.id
+resource "azurerm_nat_gateway_public_ip_association" "nat_spoke_pip" {
+  nat_gateway_id       = azurerm_nat_gateway.nat_spoke.id
+  public_ip_address_id = azurerm_public_ip.spoke_nat_pip.id
 }
 
 #
@@ -160,10 +155,10 @@ resource "azurerm_virtual_network" "vnet_dnsresolverhub" {
   address_space       = ["10.20.0.0/16"]
 }
 
-resource "azurerm_virtual_network" "vnet_ubuntu" {
-  name                = "vnetUbuntuVm"
+resource "azurerm_virtual_network" "vnet_spoke" {
+  name                = "vnetSpoke"
   location            = var.location
-  resource_group_name = azurerm_resource_group.rg_ubuntu.name
+  resource_group_name = azurerm_resource_group.rg_spoke.name
   address_space       = ["10.10.0.0/16"]
   dns_servers         = []
 }
@@ -224,8 +219,8 @@ resource "azurerm_subnet" "dnsresolver_out" {
 
 resource "azurerm_subnet" "ubuntu_vm" {
   name                 = "vmSubnet"
-  resource_group_name  = azurerm_resource_group.rg_ubuntu.name
-  virtual_network_name = azurerm_virtual_network.vnet_ubuntu.name
+  resource_group_name  = azurerm_resource_group.rg_spoke.name
+  virtual_network_name = azurerm_virtual_network.vnet_spoke.name
   address_prefixes     = ["10.10.1.0/24"]
 
   private_endpoint_network_policies             = "Disabled"
@@ -256,14 +251,9 @@ resource "azurerm_subnet_nat_gateway_association" "dns_default_nat" {
   nat_gateway_id = azurerm_nat_gateway.nat_dnsresolverhub.id
 }
 
-resource "azurerm_subnet_nat_gateway_association" "dnsresolver_out_nat" {
-  subnet_id      = azurerm_subnet.dnsresolver_out.id
-  nat_gateway_id = azurerm_nat_gateway.nat_dnsresolverhub.id
-}
-
-resource "azurerm_subnet_nat_gateway_association" "ubuntu_vm_nat" {
+resource "azurerm_subnet_nat_gateway_association" "spoke_vm_nat" {
   subnet_id      = azurerm_subnet.ubuntu_vm.id
-  nat_gateway_id = azurerm_nat_gateway.nat_ubuntu.id
+  nat_gateway_id = azurerm_nat_gateway.nat_spoke.id
 }
 
 #
@@ -286,24 +276,6 @@ resource "azurerm_network_interface_security_group_association" "dfp01_nsg" {
   network_security_group_id = azurerm_network_security_group.nsg_dfp01.id
 }
 
-resource "azurerm_network_interface" "hub_vm" {
-  name                = "hub-vm686"
-  location            = var.location
-  resource_group_name = azurerm_resource_group.rg_dnsresolverhub.name
-
-  ip_configuration {
-    name                          = "ipconfig1"
-    subnet_id                     = azurerm_subnet.dns_default.id
-    private_ip_address_allocation = "Dynamic"
-    public_ip_address_id          = azurerm_public_ip.hub_vm_ip.id
-  }
-}
-
-resource "azurerm_network_interface_security_group_association" "hub_vm_nsg" {
-  network_interface_id      = azurerm_network_interface.hub_vm.id
-  network_security_group_id = azurerm_network_security_group.nsg_hub_vm.id
-}
-
 resource "azurerm_network_interface" "nios_x_lan1" {
   name                = "NIOS-X-lan1"
   location            = var.location
@@ -324,7 +296,7 @@ resource "azurerm_network_interface_security_group_association" "nios_x_lan1_nsg
 resource "azurerm_network_interface" "ubuntu_vm" {
   name                = "nicUbuntuVm"
   location            = var.location
-  resource_group_name = azurerm_resource_group.rg_ubuntu.name
+  resource_group_name = azurerm_resource_group.rg_spoke.name
 
   ip_configuration {
     name                          = "ipconfig1"
@@ -346,7 +318,7 @@ resource "azurerm_network_interface_security_group_association" "ubuntu_nic_nsg"
 resource "azurerm_linux_virtual_machine" "ubuntu_vm" {
   name                = "vmUbuntu01"
   location            = var.location
-  resource_group_name = azurerm_resource_group.rg_ubuntu.name
+  resource_group_name = azurerm_resource_group.rg_spoke.name
   size                = "Standard_B2s"
   admin_username      = var.ubuntu_vm_admin_username
 
@@ -394,12 +366,14 @@ resource "azurerm_linux_virtual_machine" "dfp01" {
   location            = var.location
   resource_group_name = azurerm_resource_group.rg_dnsresolverhub.name
   size                = "Standard_F4s_v2"
+  admin_username      = var.dfp01_admin_username
+  admin_password      = var.dfp01_admin_password
 
   network_interface_ids = [
     azurerm_network_interface.dfp01.id
   ]
 
-  disable_password_authentication = true
+  disable_password_authentication = false
 
   plan {
     publisher = "infoblox"
@@ -426,7 +400,6 @@ resource "azurerm_linux_virtual_machine" "dfp01" {
     "${path.module}/niosx-user-data.yaml.tftpl",
     { join_token = var.niosx_join_token }
   ))
-
 }
 
 #
@@ -482,6 +455,7 @@ resource "azapi_resource" "dns_resolver_hub_outbound" {
   }
 }
 
+
 resource "azapi_resource" "dns_ruleset_hub" {
   type      = "Microsoft.Network/dnsForwardingRulesets@2023-07-01-preview"
   name      = "rulesetDNSResolverHub"
@@ -497,4 +471,59 @@ resource "azapi_resource" "dns_ruleset_hub" {
       ]
     }
   }
+}
+
+# Azure Blob Storage account with Private Endpoint
+resource "random_string" "storage_suffix" {
+  length  = 6
+  lower   = true
+  upper   = false
+  numeric = true
+  special = false
+}
+
+resource "azurerm_storage_account" "blob" {
+  name                     = "${var.storage_account_prefix}${random_string.storage_suffix.result}"
+  resource_group_name      = azurerm_resource_group.rg_spoke.name
+  location                 = var.location
+  account_kind             = "StorageV2"
+  account_tier             = "Standard"
+  account_replication_type = "LRS"
+
+  https_traffic_only_enabled      = true
+  min_tls_version                 = "TLS1_2"
+  public_network_access_enabled   = false
+  allow_nested_items_to_be_public = false
+}
+
+resource "azurerm_private_endpoint" "blob" {
+  name                = "${azurerm_storage_account.blob.name}-blob-pe"
+  location            = var.location
+  resource_group_name = azurerm_resource_group.rg_spoke.name
+  subnet_id           = azurerm_subnet.ubuntu_vm.id
+
+  private_service_connection {
+    name                           = "${azurerm_storage_account.blob.name}-blob-connection"
+    private_connection_resource_id = azurerm_storage_account.blob.id
+    subresource_names              = ["blob"]
+    is_manual_connection           = false
+  }
+
+  private_dns_zone_group {
+    name                 = "blob-dns-zone-group"
+    private_dns_zone_ids = [azurerm_private_dns_zone.blob.id]
+  }
+}
+
+resource "azurerm_private_dns_zone" "blob" {
+  name                = "privatelink.blob.core.windows.net"
+  resource_group_name = azurerm_resource_group.rg_spoke.name
+}
+
+resource "azurerm_private_dns_zone_virtual_network_link" "blob" {
+  name                  = "blob-private-dns-link"
+  resource_group_name   = azurerm_resource_group.rg_spoke.name
+  private_dns_zone_name = azurerm_private_dns_zone.blob.name
+  virtual_network_id    = azurerm_virtual_network.vnet_spoke.id
+  registration_enabled = false
 }
