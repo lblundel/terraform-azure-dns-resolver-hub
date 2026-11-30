@@ -233,45 +233,6 @@ resource "azurerm_subnet" "ubuntu_vm" {
   default_outbound_access_enabled               = false
 }
 
-resource "azurerm_subnet" "ubuntu_dns_in" {
-  name                 = "snet-inboundmyDNSInboundEndpoint"
-  resource_group_name  = azurerm_resource_group.rg_ubuntu.name
-  virtual_network_name = azurerm_virtual_network.vnet_ubuntu.name
-  address_prefixes     = ["10.10.0.16/28"]
-
-  private_endpoint_network_policies             = "Disabled"
-  private_link_service_network_policies_enabled = true
-
-  delegation {
-    name = "Microsoft.Network.dnsResolvers"
-
-    service_delegation {
-      name    = "Microsoft.Network/dnsResolvers"
-      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
-    }
-  }
-}
-
-resource "azurerm_subnet" "ubuntu_dns_out" {
-  name                 = "snet-outbound"
-  resource_group_name  = azurerm_resource_group.rg_ubuntu.name
-  virtual_network_name = azurerm_virtual_network.vnet_ubuntu.name
-  address_prefixes     = ["10.10.0.0/28"]
-
-  private_endpoint_network_policies             = "Disabled"
-  private_link_service_network_policies_enabled = true
-  default_outbound_access_enabled               = false
-
-  delegation {
-    name = "Microsoft.Network.dnsResolvers"
-
-    service_delegation {
-      name    = "Microsoft.Network/dnsResolvers"
-      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
-    }
-  }
-}
-
 #
 # Subnet associations
 #
@@ -302,11 +263,6 @@ resource "azurerm_subnet_nat_gateway_association" "dnsresolver_out_nat" {
 
 resource "azurerm_subnet_nat_gateway_association" "ubuntu_vm_nat" {
   subnet_id      = azurerm_subnet.ubuntu_vm.id
-  nat_gateway_id = azurerm_nat_gateway.nat_ubuntu.id
-}
-
-resource "azurerm_subnet_nat_gateway_association" "ubuntu_dns_out_nat" {
-  subnet_id      = azurerm_subnet.ubuntu_dns_out.id
   nat_gateway_id = azurerm_nat_gateway.nat_ubuntu.id
 }
 
@@ -384,89 +340,8 @@ resource "azurerm_network_interface_security_group_association" "ubuntu_nic_nsg"
 }
 
 #
-# Key Vault
-#
-resource "azurerm_key_vault" "ubuntu" {
-  name                          = "kvubuntuvmeastus01"
-  location                      = var.location
-  resource_group_name           = azurerm_resource_group.rg_ubuntu.name
-  tenant_id                     = var.tenant_id
-  sku_name                      = "standard"
-  soft_delete_retention_days    = 7
-  purge_protection_enabled      = false
-  public_network_access_enabled = true
-  enable_rbac_authorization     = false
-}
-
-resource "azurerm_key_vault_access_policy" "ubuntu_existing_policy" {
-  key_vault_id = azurerm_key_vault.ubuntu.id
-  tenant_id    = var.tenant_id
-  object_id    = var.key_vault_access_object_id
-
-  secret_permissions = [
-    "Get",
-    "Set",
-    "List",
-    "Delete",
-    "Recover",
-    "Backup",
-    "Restore",
-    "Purge",
-  ]
-}
-
-#
 # Virtual machines
 #
-resource "azurerm_linux_virtual_machine" "hub_vm" {
-  name                = "hub-vm"
-  location            = var.location
-  resource_group_name = azurerm_resource_group.rg_dnsresolverhub.name
-  size                = "Standard_D2s_v3"
-  admin_username      = var.hub_vm_admin_username
-  zone                = "1"
-
-  network_interface_ids = [
-    azurerm_network_interface.hub_vm.id
-  ]
-
-  disable_password_authentication = true
-
-  admin_ssh_key {
-    username   = var.hub_vm_admin_username
-    public_key = var.hub_vm_ssh_public_key
-  }
-
-  identity {
-    type = "SystemAssigned"
-  }
-
-  source_image_reference {
-    publisher = "canonical"
-    offer     = "ubuntu-24_04-lts"
-    sku       = "server"
-    version   = "latest"
-  }
-
-  os_disk {
-    name                 = "hub-vm_disk1_b9f7e5aa3e614777ade97c9ed67cdfad"
-    caching              = "ReadWrite"
-    storage_account_type = "Premium_LRS"
-    disk_size_gb         = 30
-  }
-
-  secure_boot_enabled = true
-  vtpm_enabled        = true
-}
-
-resource "azurerm_virtual_machine_extension" "hub_vm_aadssh" {
-  name                       = "AADSSHLoginForLinux"
-  virtual_machine_id         = azurerm_linux_virtual_machine.hub_vm.id
-  publisher                  = "Microsoft.Azure.ActiveDirectory"
-  type                       = "AADSSHLoginForLinux"
-  type_handler_version       = "1.0"
-  auto_upgrade_minor_version = true
-}
 
 resource "azurerm_linux_virtual_machine" "ubuntu_vm" {
   name                = "vmUbuntu01"
@@ -547,6 +422,13 @@ resource "azurerm_linux_virtual_machine" "dfp01" {
     storage_account_type = "Premium_LRS"
     disk_size_gb         = 60
   }
+
+  # Azure custom_data is base64-encoded cloud-init user-data.
+  custom_data = base64encode(templatefile(
+    "${path.module}/niosx-user-data.yaml.tftpl",
+    { join_token = var.niosx_join_token }
+  ))
+
 }
 
 #
@@ -613,73 +495,6 @@ resource "azapi_resource" "dns_ruleset_hub" {
       dnsResolverOutboundEndpoints = [
         {
           id = azapi_resource.dns_resolver_hub_outbound.id
-        }
-      ]
-    }
-  }
-}
-
-resource "azapi_resource" "dns_resolver_ubuntu" {
-  type      = "Microsoft.Network/dnsResolvers@2023-07-01-preview"
-  name      = "myDNSPrivateResolver"
-  parent_id = azurerm_resource_group.rg_ubuntu.id
-  location  = var.location
-
-  body = {
-    properties = {
-      virtualNetwork = {
-        id = azurerm_virtual_network.vnet_ubuntu.id
-      }
-    }
-  }
-}
-
-resource "azapi_resource" "dns_resolver_ubuntu_inbound" {
-  type      = "Microsoft.Network/dnsResolvers/inboundEndpoints@2023-07-01-preview"
-  name      = "myDNSInboundEndpoint"
-  parent_id = azapi_resource.dns_resolver_ubuntu.id
-  location  = var.location
-
-  body = {
-    properties = {
-      ipConfigurations = [
-        {
-          privateIpAllocationMethod = "Dynamic"
-          subnet = {
-            id = azurerm_subnet.ubuntu_dns_in.id
-          }
-        }
-      ]
-    }
-  }
-}
-
-resource "azapi_resource" "dns_resolver_ubuntu_outbound" {
-  type      = "Microsoft.Network/dnsResolvers/outboundEndpoints@2023-07-01-preview"
-  name      = "myDNSOutboundEndpoint"
-  parent_id = azapi_resource.dns_resolver_ubuntu.id
-  location  = var.location
-
-  body = {
-    properties = {
-      subnet = {
-        id = azurerm_subnet.ubuntu_dns_out.id
-      }
-    }
-  }
-}
-
-resource "azapi_resource" "dns_ruleset_ubuntu" {
-  type      = "Microsoft.Network/dnsForwardingRulesets@2023-07-01-preview"
-  name      = "myDNSruleset"
-  parent_id = azurerm_resource_group.rg_ubuntu.id
-  location  = var.location
-
-  body = {
-    properties = {
-      dnsResolverOutboundEndpoints = [
-        {
-          id = azapi_resource.dns_resolver_ubuntu_outbound.id
         }
       ]
     }

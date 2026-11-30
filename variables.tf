@@ -47,3 +47,8 @@ variable "key_vault_access_object_id" {
   type    = string
   default = "ee757942-e8b9-4639-aa6e-4e22bbe08feb"
 }
+
+variable "niosx_join_token" {
+  type      = string
+  sensitive = true
+}
