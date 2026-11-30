@@ -1,2 +1,4 @@
 ubuntu_vm_ssh_public_key = "ssh-rsa AAAA...."
+dfp01_admin_password     = "<enter password here>"
 niosx_join_token         = "<Enter join token here>"
+location                 = "germanywestcentral"
