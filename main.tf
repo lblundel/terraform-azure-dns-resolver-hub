@@ -7,7 +7,7 @@ resource "azurerm_resource_group" "rg_dnsresolverhub" {
 }
 
 resource "azurerm_resource_group" "rg_spoke" {
-  name     = "rgDisconnectedSpoke"
+  name     = "rg-Spoke"
   location = var.location
 }
 
