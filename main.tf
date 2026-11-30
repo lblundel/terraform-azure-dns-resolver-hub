@@ -394,14 +394,12 @@ resource "azurerm_linux_virtual_machine" "dfp01" {
   location            = var.location
   resource_group_name = azurerm_resource_group.rg_dnsresolverhub.name
   size                = "Standard_F4s_v2"
-  admin_username      = var.dfp01_admin_username
-  admin_password      = var.dfp01_admin_password
 
   network_interface_ids = [
     azurerm_network_interface.dfp01.id
   ]
 
-  disable_password_authentication = false
+  disable_password_authentication = true
 
   plan {
     publisher = "infoblox"

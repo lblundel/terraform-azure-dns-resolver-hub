@@ -1,0 +1,2 @@
+ubuntu_vm_ssh_public_key = "ssh-rsa AAAA...."
+niosx_join_token         = "<Enter join token here>"
