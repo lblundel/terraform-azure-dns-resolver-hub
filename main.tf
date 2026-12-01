@@ -276,23 +276,6 @@ resource "azurerm_network_interface_security_group_association" "dfp01_nsg" {
   network_security_group_id = azurerm_network_security_group.nsg_dfp01.id
 }
 
-resource "azurerm_network_interface" "nios_x_lan1" {
-  name                = "NIOS-X-lan1"
-  location            = var.location
-  resource_group_name = azurerm_resource_group.rg_dnsresolverhub.name
-
-  ip_configuration {
-    name                          = "ipconfig1"
-    subnet_id                     = azurerm_subnet.dns_default.id
-    private_ip_address_allocation = "Dynamic"
-  }
-}
-
-resource "azurerm_network_interface_security_group_association" "nios_x_lan1_nsg" {
-  network_interface_id      = azurerm_network_interface.nios_x_lan1.id
-  network_security_group_id = azurerm_network_security_group.nsg_nios_x.id
-}
-
 resource "azurerm_network_interface" "ubuntu_vm" {
   name                = "nicUbuntuVm"
   location            = var.location
